@@ -101,7 +101,9 @@ const say=t=>$('status').textContent=t;
 const breathe=()=>new Promise(r=>{const c=new MessageChannel();c.port1.onmessage=()=>{c.port1.close();r()};c.port2.postMessage(0)});
 function audio(){if(!ac){ac=new AudioContext();an=ac.createAnalyser();an.fftSize=1024;an.smoothingTimeConstant=.75;out=ac.createMediaStreamDestination();an.connect(ac.destination);an.connect(out)}return ac.resume()}
 function wire(el){if(!el.node){el.node=ac.createMediaElementSource(el);el.g=ac.createGain();el.node.connect(el.g)}return el.g}
-function once(el,ev){return new Promise((ok,no)=>{el.addEventListener(ev,ok,{once:true});el.addEventListener('error',no,{once:true})})}
+function vseek(v,t){return new Promise(r=>{if(Math.abs(v.currentTime-t)<.001&&v.readyState>=2)return r();let d=0;const f=()=>{if(!d){d=1;v.removeEventListener('seeked',f);r()}};v.addEventListener('seeked',f);setTimeout(f,4000);v.currentTime=t})}
+function vend(v){return new Promise(r=>{let d=0;const f=()=>{if(!d){d=1;v.removeEventListener('timeupdate',f);r()}};v.addEventListener('timeupdate',f);setTimeout(f,4000);v.currentTime=1e9})}
+function once(el,ev){return new Promise((ok,no)=>{if(ev=='loadeddata'&&el.tagName!='IMG'){let done=0;const fin=()=>{if(!done){done=1;ok()}};el.addEventListener('loadeddata',fin,{once:true});el.addEventListener('error',()=>{if(!done){done=1;no()}},{once:true});el.addEventListener('loadedmetadata',()=>{try{if(el.readyState<2&&el.tagName=='VIDEO'){const d=el.duration;el.currentTime=isFinite(d)&&d>.1?Math.min(.05,d/2):0}}catch{}setTimeout(fin,1200)},{once:true});setTimeout(()=>{if(!done&&el.readyState>=1)fin()},6000);return}el.addEventListener(ev,ok,{once:true});el.addEventListener('error',no,{once:true})})}
 $('media').onchange=async e=>{for(const f of e.target.files){const url=URL.createObjectURL(f),img=f.type.startsWith('image/');
  const el=img?new Image():document.createElement('video');if(!img){el.playsInline=true;el.preload='auto'}
  try{const p=once(el,img?'load':'loadeddata');el.src=url;await p;
@@ -236,7 +238,7 @@ async function start(record,from=0){stop();const me={end(){}};run=me;blob=null;$
  let i=first-1,t0=0,loading=false,opening=true;
  const next=async()=>{loading=true;const off=opening?skip0:0;opening=false;if(cur&&!cur.img){cur.el.pause();cur.el.g?.disconnect()}if(cur){done_+=len(cur);prev.width=layer.width;prev.height=layer.height;prev.getContext('2d').drawImage(layer,0,0)}i++;const c=list_[i];
   if(c&&!c.img){if(rec?.state=='recording')rec.pause();const v=c.el;v.muted=!!musicEl;if(!musicEl){const n=wire(v);n.disconnect();n.connect(an);n.gain.value=gainAt('video',done_+off)}
-   const at_=c.start+off*(c.speed||1);if(Math.abs(v.currentTime-at_)>.01){const p=once(v,'seeked');v.currentTime=at_;await p}if(run!==me)return;v.playbackRate=c.speed||1;v.volume=c.vol??1;await v.play();if(run!==me){v.pause();return}if(rec?.state=='paused'&&!document.hidden)rec.resume()}
+   const at_=c.start+off*(c.speed||1);if(Math.abs(v.currentTime-at_)>.01){await vseek(v,at_)}if(run!==me)return;v.playbackRate=c.speed||1;v.volume=c.vol??1;await v.play();if(run!==me){v.pause();return}if(rec?.state=='paused'&&!document.hidden)rec.resume()}
   cur=c;t0=performance.now()-(c&&!c.img?0:off*1000);loading=false};
  await next();
  let held=null;me.hold=()=>{if(held||!rec)return;held={at:performance.now(),media:[musicEl,cur&&!cur.img?cur.el:null,overEl?.play?overEl:null,...layers.map(L=>L.vid),...extra.map(o=>o.el)].filter(m=>m&&!m.paused)};if(rec.state=='recording')rec.pause();held.media.forEach(m=>m.pause());ac.suspend()};
@@ -1726,9 +1728,9 @@ function resultCard(box,name,blob,extra=[]){remember(name,blob);const d=document
  const row=document.createElement('div');row.className='row';row.append(btn('⬇ ساقلاش',async()=>{const s=await dlP;if(s)try{await s.save({filename:name,data:blob})}catch{window.toast?.('ساقلانمىدى')}}),btn('📤 ھەمبەھىرلەش',()=>shareFile(name,blob)),...extra);d.append(h,m,row);box.prepend(d)}
 /* ---------- re-record a video with new size / speed / sound ---------- */
 let vjob=null;
-async function processVideo(file,o,progress){const v=document.createElement('video');v.src=URL.createObjectURL(file);v.playsInline=true;v.preload='auto';
- await new Promise((ok,no)=>{v.onloadedmetadata=ok;v.onerror=()=>no(Error('read'))});
- if(!isFinite(v.duration)){v.currentTime=1e9;await new Promise(r=>v.ontimeupdate=r);v.ontimeupdate=null}
+async function processVideo(file,o,progress){const v=document.createElement('video');v.style.cssText='position:fixed;left:-9999px;top:0;width:2px;height:2px;opacity:.01;pointer-events:none';document.body.append(v);v.src=URL.createObjectURL(file);v.playsInline=true;v.preload='auto';
+ await new Promise((ok,no)=>{v.onloadedmetadata=ok;v.onerror=()=>no(Error('read'));setTimeout(()=>no(Error('read')),20000)});
+ if(!isFinite(v.duration)){await vend(v)}
  const from=Math.max(0,o.from||0),to=Math.min(v.duration,o.to||v.duration);if(!(to-from>.2))throw Error('range');
  const rate=o.audio?(to-from)/AU.len(o.audio):o.speed||1;if(rate<.25||rate>4)throw Error('speed');
  const vw=v.videoWidth,vh=v.videoHeight,ratio=o.aspect||vw/vh;let short=o.size||Math.min(vw,vh,1080),w=ratio>=1?short*ratio:short,h=ratio>=1?short:short/ratio;w=Math.round(w/2)*2;h=Math.round(h/2)*2;
@@ -1738,10 +1740,10 @@ async function processVideo(file,o,progress){const v=document.createElement('vid
  if(o.audio){bsrc=ac.createBufferSource();bsrc.buffer=AU.buf(ac,o.audio);bsrc.connect(dest);v.muted=true}else if(!o.mute){node=ac.createMediaElementSource(v);node.connect(dest)}else v.muted=true;
  if(!o.mute)stream.addTrack(dest.stream.getAudioTracks()[0]);
  const type=['video/mp4;codecs=avc1,mp4a','video/webm;codecs=vp9,opus','video/webm'].find(t=>MediaRecorder.isTypeSupported(t))||'',rec=new MediaRecorder(stream,{mimeType:type,videoBitsPerSecond:o.bitrate||5e6,audioBitsPerSecond:o.abitrate||128000}),parts=[];rec.ondataavailable=e=>e.data.size&&parts.push(e.data);
- v.currentTime=from;await new Promise(r=>v.onseeked=r);draw();v.playbackRate=rate;v.preservesPitch=true;
+ await vseek(v,from);draw();v.playbackRate=rate;v.preservesPitch=true;
  return new Promise((resolve,reject)=>{let timer=0,over=false,done_=0,seeking=false;const loops=o.loops||1;
   const end=err=>{if(over)return;over=true;clearInterval(timer);document.removeEventListener('visibilitychange',vis);v.pause();try{bsrc?.stop()}catch{}vjob=null;
-   rec.onstop=()=>{node?.disconnect();stream.getTracks().forEach(t=>t.stop());URL.revokeObjectURL(v.src);if(err)reject(err);else{const blob=new Blob(parts,{type:rec.mimeType});resolve({blob,ext:rec.mimeType.includes('mp4')?'mp4':'webm'})}};rec.stop()};
+   rec.onstop=()=>{node?.disconnect();stream.getTracks().forEach(t=>t.stop());URL.revokeObjectURL(v.src);v.remove();if(err)reject(err);else{const blob=new Blob(parts,{type:rec.mimeType});resolve({blob,ext:rec.mimeType.includes('mp4')?'mp4':'webm'})}};rec.stop()};
   const vis=()=>{if(over)return;if(document.hidden){v.pause();rec.state=='recording'&&rec.pause();ac.suspend()}else{ac.resume();rec.state=='paused'&&rec.resume();v.play()}};
   document.addEventListener('visibilitychange',vis);vjob={cancel:()=>end(Error('cancel'))};
   rec.start(250);bsrc?.start();v.play().catch(()=>end(Error('read')));
@@ -1760,7 +1762,7 @@ function gifEncode(frames,w,h,delay){const out=[],byte=b=>out.push(b&255),word=n
 async function videoToGif(file,from,seconds,width,fps,progress){const v=document.createElement('video');v.src=URL.createObjectURL(file);v.muted=true;v.playsInline=true;v.preload='auto';await new Promise((ok,no)=>{v.onloadeddata=ok;v.onerror=()=>no(Error('read'))});
  if(!isFinite(v.duration)){v.currentTime=1e9;await new Promise(r=>v.ontimeupdate=r);v.ontimeupdate=null}
  const to=Math.min(v.duration,from+Math.min(15,seconds));if(!(to-from>.2))throw Error('range');const w=Math.min(width,v.videoWidth),h=Math.max(2,Math.round(w*v.videoHeight/v.videoWidth)),c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d',{willReadFrequently:true}),frames=[];
- const n=Math.floor((to-from)*fps);for(let i=0;i<n;i++){const t=from+i/fps+.001;if(Math.abs(v.currentTime-t)>.0005){await new Promise(r=>{v.onseeked=r;v.currentTime=t})}x.drawImage(v,0,0,w,h);frames.push(x.getImageData(0,0,w,h).data);progress?.(i/n)}
+ const n=Math.floor((to-from)*fps);for(let i=0;i<n;i++){const t=from+i/fps+.001;if(Math.abs(v.currentTime-t)>.0005){await vseek(v,t)}x.drawImage(v,0,0,w,h);frames.push(x.getImageData(0,0,w,h).data);progress?.(i/n)}
  URL.revokeObjectURL(v.src);return gifEncode(frames,w,h,Math.round(100/fps))}
 /* ---------- voice effects ---------- */
 const FXV=(()=>{
@@ -2300,7 +2302,7 @@ async function freezeHere(){const f=frameImage();if(!f)return;const im=new Image
 let reversing=false;
 async function reverseClip(c){if(reversing||c.img)return;const span=c.end-c.start;if(span>12){say('تەتۈر قويۇش ئۈچۈن 12 سېكۇنتتىن قىسقا بۆلەك تاللاڭ');return}reversing=true;$('form').disabled=true;
  try{await audio();const v=c.el,k=Math.min(1,640/Math.max(v.videoWidth,v.videoHeight)),w=Math.round(v.videoWidth*k/2)*2,h=Math.round(v.videoHeight*k/2)*2,fps=15,frames=[],work=document.createElement('canvas');work.width=w;work.height=h;const x=work.getContext('2d'),n=Math.max(2,Math.floor(span*fps));
-  for(let i=0;i<n;i++){const t=c.start+i/fps+.001;if(Math.abs(v.currentTime-t)>.0005){await new Promise(r=>{v.onseeked=r;v.currentTime=t});v.onseeked=null}x.drawImage(v,0,0,w,h);frames.push(await createImageBitmap(work));say('كادىرلار ئوقۇلۇۋاتىدۇ… '+Math.round(i/n*50)+'%')}
+  for(let i=0;i<n;i++){const t=c.start+i/fps+.001;if(Math.abs(v.currentTime-t)>.0005){await vseek(v,t)}x.drawImage(v,0,0,w,h);frames.push(await createImageBitmap(work));say('كادىرلار ئوقۇلۇۋاتىدۇ… '+Math.round(i/n*50)+'%')}
   let snd=null;try{const blob=await (await fetch(c.url)).blob(),b=await ac.decodeAudioData(await blob.arrayBuffer()),a=Math.floor(c.start*b.sampleRate),z=Math.min(b.length,Math.ceil(c.end*b.sampleRate));snd=ac.createBuffer(b.numberOfChannels,Math.max(1,z-a),b.sampleRate);for(let ch=0;ch<b.numberOfChannels;ch++)snd.copyToChannel(b.getChannelData(ch).slice(a,z).reverse(),ch)}catch{}
   const stream=work.captureStream(0),track_=stream.getVideoTracks()[0],dest=ac.createMediaStreamDestination();let src=null;if(snd){src=ac.createBufferSource();src.buffer=snd;src.connect(dest);stream.addTrack(dest.stream.getAudioTracks()[0])}
   const type=['video/webm;codecs=vp8,opus','video/webm','video/mp4'].find(t=>MediaRecorder.isTypeSupported(t)),rec=new MediaRecorder(stream,{mimeType:type,videoBitsPerSecond:5e6}),parts=[];rec.ondataavailable=e=>e.data.size&&parts.push(e.data);const done=new Promise(r=>rec.onstop=r);
@@ -2308,7 +2310,7 @@ async function reverseClip(c){if(reversing||c.img)return;const span=c.end-c.star
   await new Promise(res=>{const id=setInterval(()=>{const i=Math.floor((performance.now()-t0)/1000*fps);if(i>=n){clearInterval(id);res();return}x.drawImage(frames[n-1-i],0,0);track_.requestFrame?.();say('تەتۈر ۋىدىيو ياسىلىۋاتىدۇ… '+(50+Math.round(i/n*50))+'%')},1000/fps)});
   rec.stop();await done;frames.forEach(f=>f.close());stream.getTracks().forEach(t=>t.stop());
   const blob=new Blob(parts,{type:rec.mimeType}),el=document.createElement('video');el.playsInline=true;el.preload='auto';const url=URL.createObjectURL(blob),loaded=once(el,'loadeddata');el.src=url;await loaded;
-  if(!isFinite(el.duration)){el.currentTime=1e7;await new Promise(r=>el.ontimeupdate=r);el.ontimeupdate=null;el.currentTime=0}
+  if(!isFinite(el.duration)){await vend(el);el.currentTime=0}
   const d=isFinite(el.duration)?el.duration:span,i=clips.indexOf(c);if(i>=0)clips[i]={...c,el,url,max:d,start:0,end:d,thumb:null,reversed:!c.reversed};say('تەتۈر ۋىدىيو تەييار')}
  catch{say('تەتۈر قىلغىلى بولمىدى')}reversing=false;$('form').disabled=false;list();idle()}
 /* ===== screens for the new editing tools ===== */
