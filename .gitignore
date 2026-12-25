@@ -1,0 +1,6 @@
+build/
+*.jks
+*.keystore
+*.apk
+!base/app-base.apk
+.DS_Store
