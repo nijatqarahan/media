@@ -1,2 +1,0 @@
-pdf-lib 1.17.1 - MIT License - (c) Andrew Dillon - https://github.com/Hopding/pdf-lib
-PDF.js (pdfjs-dist legacy build) 6.2.108 - Apache License 2.0 - (c) Mozilla Foundation - https://github.com/mozilla/pdf.js
